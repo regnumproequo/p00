@@ -88,7 +88,31 @@ let currentCamera = clone(desktopCamera);
 let pendingCamera = null;
 let cameraTask = null;
 let controlsBusy = false;
-// Keep only the latest gesture position, with at most one relayout in flight.
+// The site pins Plotly 4.1.1. Its native drag path moves the GL camera and
+// saves the layout without rerunning Plotly's layout/defaults/plot pipeline.
+// Keep this small adapter here, alongside the gestures. Re-read the scene each
+// frame because contour changes can replace it; fall back to the public API
+// if a future renderer has a different interface or projection.
+function renderCamera(camera) {
+  const scene = terrain._fullLayout?.scene?._scene;
+  const orthographic = camera.projection?.type === 'orthographic';
+  if (Plotly.version === '4.1.1' && scene?.camera?.lookAt && scene?.saveLayout &&
+      scene.glplot && !scene.glplot.contextLost && scene.camera._ortho === orthographic) {
+    const center = camera.center || {x: 0, y: 0, z: 0};
+    const up = camera.up || {x: 0, y: 0, z: 1};
+    scene.camera.lookAt(
+      [camera.eye.x, camera.eye.y, camera.eye.z],
+      [center.x, center.y, center.z], [up.x, up.y, up.z]);
+    scene.saveLayout(terrain.layout);
+    // The renderer's existing animation loop draws the changed camera. Do not
+    // force another draw or rebuild the surface for each wheel/touch event.
+    return;
+  }
+  return Plotly.relayout(terrain, {'scene.camera': camera});
+}
+// Coalesce input bursts into the latest position, at most once per frame.
+// The public-API fallback is also serialized, so slow frames never build up
+// a queue of obsolete camera positions.
 function setCamera(camera) {
   currentCamera = clone(camera);
   pendingCamera = clone(camera);
@@ -96,9 +120,10 @@ function setCamera(camera) {
     cameraTask = Promise.resolve().then(async () => {
       try {
         while (pendingCamera) {
+          await new Promise(requestAnimationFrame);
           const next = pendingCamera;
           pendingCamera = null;
-          await Plotly.relayout(terrain, {'scene.camera': next});
+          await renderCamera(next);
         }
       } finally { cameraTask = null; }
     });

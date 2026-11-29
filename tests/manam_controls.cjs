@@ -31,6 +31,7 @@ async function check() {
   const changes = [];
   const window = {innerWidth: 390, innerHeight: 844, addEventListener(type, fn) { resize = fn; }};
   const context = {window, document: {getElementById: id => elements[id]},
+    requestAnimationFrame: fn => setImmediate(() => fn(0)),
     setTimeout(fn) { timer = fn; }, clearTimeout() { timer = undefined; },
     Plotly: {
       async relayout(target, update) {
@@ -119,7 +120,40 @@ async function check() {
   assert.ok(Math.abs(distance() - before) < 1e-10, 'pinch-to-drag keeps zoom');
   handlers.touchcancel(event({touches: []}));
   assert.equal(vm.runInNewContext('gesture', context), null);
-  console.log('Manam: wheel/pinch/button zoom, gesture transitions, contour off, reset and resize checks passed.');
+  // A supported renderer must use its lightweight camera path, coalescing an
+  // input burst rather than laying out the entire plot once per input event.
+  let cameraWrites = 0;
+  let nativeCamera;
+  const makeScene = () => ({
+    camera: {_ortho: false, lookAt(eye, center, up) {
+      cameraWrites++;
+      const vector = values => ({x: values[0], y: values[1], z: values[2]});
+      nativeCamera = {eye: vector(eye), center: vector(center), up: vector(up)};
+    }},
+    glplot: {contextLost: false},
+    saveLayout(layout) { layout.scene.camera = nativeCamera; }
+  });
+  context.Plotly.version = '4.1.1';
+  terrain._fullLayout = {scene: {_scene: makeScene()}};
+  const previousRelayouts = changes.length;
+  before = distance();
+  for (let i = 0; i < 100; i++) handlers.wheel(event({deltaY: -1, deltaMode: 0}));
+  assert.equal(cameraWrites, 0, 'input events wait for the next frame');
+  await flush();
+  assert.equal(cameraWrites, 1, '100 input events collapse into one camera update');
+  assert.equal(changes.length, previousRelayouts, 'gestures do not run full relayout');
+  assert.ok(Math.abs(distance() - before * Math.exp(-.2)) < 1e-10, 'coalescing retains total zoom');
+  terrain._fullLayout.scene._scene = makeScene();
+  handlers.touchstart(event({touches: [touch(1, 100, 100)]}));
+  for (let i = 1; i <= 30; i++) handlers.touchmove(event({touches: [touch(1, 100 + i, 100)]}));
+  await flush();
+  assert.equal(cameraWrites, 2, 'rotation also coalesces on the replacement scene');
+  assert.equal(changes.length, previousRelayouts);
+  context.Plotly.version = 'future-version';
+  handlers.wheel(event({deltaY: 1, deltaMode: 0})); await flush();
+  assert.equal(changes.length, previousRelayouts + 1, 'unrecognized renderer uses public API');
+  assert.equal(cameraWrites, 2);
+  console.log('Manam: frame coalescing, native camera path/fallback, zoom, touch, contours, reset and resize passed.');
 }
 module.exports = check;
 if (require.main === module) check().catch(error => { console.error(error); process.exitCode = 1; });
