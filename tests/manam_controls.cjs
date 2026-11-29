@@ -9,12 +9,19 @@ async function check() {
   const notebook = JSON.parse(fs.readFileSync(path.join(__dirname, '../notebooks/20261027_typology_3d.ipynb'), 'utf8'));
   const source = notebook.cells.map(cell => cell.source.join('')).find(cell => cell.includes('post_script='));
   const script = source.split('post_script="""')[1].split('""".replace')[0]
-    .replace('__TOP_CAMERA__', '{"eye":{"x":0,"y":0,"z":2.5}}');
+    .replace('__TOP_CAMERA__', '{"eye":{"x":0,"y":0,"z":2.5}}')
+    .replace('__EXPORT_CONFIG__', '{}');
+  const handlers = {}, plotEvents = {};
   const camera = {eye: {x: 1.3, y: 1.65, z: .85}};
   const terrain = {layout: {scene: {camera}}, parentElement: {clientWidth: 366},
     data: [{contours: {z: {show: false}}}, {}, {}, {visible: false, contours: {z: {show: false}}}, {}],
-    on() {}};
-  const ids = ['terrain-reset', 'terrain-overhead', 'terrain-contours', 'terrain-source'];
+    on(type, fn) { plotEvents[type] = fn; },
+    addEventListener(type, fn, options) {
+      assert.equal(options.capture, true);
+      assert.equal(options.passive, false);
+      handlers[type] = fn;
+    }};
+  const ids = ['terrain-reset', 'terrain-overhead', 'terrain-contours', 'terrain-source', 'terrain-zoom-in', 'terrain-zoom-out'];
   const buttons = ids.map(id => ({id, disabled: false, attrs: {},
     setAttribute(key, value) { this.attrs[key] = value; }, closest() { return this; }}));
   let click, resize, timer;
@@ -29,7 +36,9 @@ async function check() {
       async relayout(target, update) {
         changes.push(update);
         if (update['scene.camera']) target.layout.scene.camera = update['scene.camera'];
+        plotEvents.plotly_relayout?.(update);
       },
+      async react(target, data, layout) { target.data = data; target.layout = layout; },
       async restyle(target, update, indices) {
         indices.forEach((index, i) => {
           if ('visible' in update) target.data[index].visible = update.visible[i];
@@ -45,6 +54,7 @@ async function check() {
   resize(); timer();
   assert.equal(changes.length, 1, 'browser-bar resize must not redraw');
   terrain.layout.scene.camera = {eye: {x: 9, y: 8, z: 7}};
+  plotEvents.plotly_relayout({'scene.camera': terrain.layout.scene.camera});
   window.innerWidth = 844;
   terrain.parentElement.clientWidth = 780;
   resize(); timer();
@@ -54,6 +64,12 @@ async function check() {
   assert.equal(terrain.data[0].contours.z.show, true);
   assert.equal(terrain.data[3].contours.z.show, true);
   assert.equal(buttons[2].attrs['aria-pressed'], 'true');
+  const enabledUid = terrain.data[0].uid;
+  await click({target: buttons[2]});
+  assert.equal(terrain.data[0].contours.z.show, false);
+  assert.equal(terrain.data[3].contours.z.show, false);
+  assert.notEqual(terrain.data[0].uid, enabledUid, 'discard the renderer retaining old contour geometry');
+  assert.equal(buttons[2].attrs['aria-pressed'], 'false');
   await click({target: buttons[3]});
   assert.equal(terrain.data[0].visible, false);
   assert.equal(terrain.data[3].visible, true);
@@ -63,12 +79,47 @@ async function check() {
   assert.equal(terrain.data[3].visible, false);
   await click({target: buttons[1]});
   assert.equal(terrain.layout.scene.camera.eye.z, 2.5);
+  await click({target: buttons[4]});
+  assert.equal(terrain.layout.scene.camera.eye.z, 2, 'zoom in from overhead');
+  await click({target: buttons[5]});
+  assert.equal(terrain.layout.scene.camera.eye.z, 2.5, 'zoom out from overhead');
+  await click({target: buttons[2]});
+  await click({target: buttons[3]});
   window.innerWidth = 390;
   await click({target: buttons[0]});
   assert.equal(terrain.layout.scene.camera.eye.x, mobileEye);
   assert.equal(changes.at(-1)['scene.dragmode'], 'turntable');
   assert.ok(buttons.every(button => !button.disabled));
-  console.log('Manam controls: resize stability, camera preservation, reset and toggles passed.');
+  assert.equal(terrain.data[0].contours.z.show, false, 'reset clears contours');
+  assert.equal(terrain.data[3].visible, false, 'reset clears source mode');
+  const flush = () => vm.runInNewContext('cameraTask', context);
+  const distance = () => Math.hypot(...Object.values(terrain.layout.scene.camera.eye));
+  function event(extra) {
+    return {preventDefault() { this.prevented = true; },
+      stopImmediatePropagation() { this.stopped = true; }, ...extra};
+  }
+  let before = distance();
+  const wheel = event({deltaY: -100, deltaMode: 0});
+  handlers.wheel(wheel); await flush();
+  assert.ok(wheel.prevented && wheel.stopped);
+  assert.ok(distance() < before, 'wheel up zooms in');
+  before = distance();
+  handlers.wheel(event({deltaY: 100, deltaMode: 0})); await flush();
+  assert.ok(distance() > before, 'wheel down zooms out');
+  const touch = (id, x, y) => ({identifier: id, clientX: x, clientY: y});
+  before = distance();
+  handlers.touchstart(event({touches: [touch(1, 100, 100), touch(2, 200, 100)]}));
+  handlers.touchmove(event({touches: [touch(1, 50, 100), touch(2, 250, 100)]}));
+  await flush();
+  assert.ok(Math.abs(distance() - before / 2) < 1e-10, 'pinch apart zooms in');
+  before = distance();
+  handlers.touchend(event({touches: [touch(1, 50, 100)]}));
+  handlers.touchmove(event({touches: [touch(1, 55, 105)]}));
+  await flush();
+  assert.ok(Math.abs(distance() - before) < 1e-10, 'pinch-to-drag keeps zoom');
+  handlers.touchcancel(event({touches: []}));
+  assert.equal(vm.runInNewContext('gesture', context), null);
+  console.log('Manam: wheel/pinch/button zoom, gesture transitions, contour off, reset and resize checks passed.');
 }
 module.exports = check;
 if (require.main === module) check().catch(error => { console.error(error); process.exitCode = 1; });
