@@ -5,44 +5,48 @@
   const menu = document.querySelector('#site-menu');
   const opener = document.querySelector('#menu-toggle');
   const closer = document.querySelector('#menu-close');
-  opener.hidden = false;
-  opener.addEventListener('click', () => {
-    menu.showModal();
-    opener.setAttribute('aria-expanded', 'true');
-    document.body.classList.add('menu-open');
-  });
-  closer.addEventListener('click', () => menu.close());
-  menu.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab') return;
-    const items = [...menu.querySelectorAll('button:not([disabled]), a[href]')];
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  });
-  menu.addEventListener('close', () => {
-    opener.setAttribute('aria-expanded', 'false');
-    document.body.classList.remove('menu-open');
-  });
-  menu.addEventListener('click', (event) => {
-    const bounds = menu.getBoundingClientRect();
-    if (event.target === menu && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) menu.close();
-    const link = event.target.closest('a');
-    if (!link) return;
-    menu.close();
-    if (link.hash && link.origin === location.origin) {
-      const target = document.querySelector(link.hash);
-      if (target) {
-        target.tabIndex = -1;
-        target.focus({ preventScroll: true });
+  // The menu may be temporarily commented out without disabling the globe.
+  if (menu && opener && closer) {
+    opener.hidden = false;
+    opener.addEventListener('click', () => {
+      menu.showModal();
+      opener.setAttribute('aria-expanded', 'true');
+      document.body.classList.add('menu-open');
+    });
+    closer.addEventListener('click', () => menu.close());
+    menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const items = [...menu.querySelectorAll('button:not([disabled]), a[href]')];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
-    }
-  });
+    });
+    menu.addEventListener('close', () => {
+      opener.setAttribute('aria-expanded', 'false');
+      document.body.classList.remove('menu-open');
+    });
+    menu.addEventListener('click', (event) => {
+      const bounds = menu.getBoundingClientRect();
+      if (event.target === menu && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) menu.close();
+      const link = event.target.closest('a');
+      if (!link) return;
+      menu.close();
+      if (link.hash && link.origin === location.origin) {
+        const target = document.querySelector(link.hash);
+        if (target) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+      }
+    });
+
+  }
 
   const canvas = document.querySelector('#globe-canvas');
   const globe = canvas.parentElement;
