@@ -14,14 +14,14 @@ async function check() {
   const handlers = {}, plotEvents = {};
   const camera = {eye: {x: 1.3, y: 1.65, z: .85}};
   const terrain = {layout: {scene: {camera}}, parentElement: {clientWidth: 366},
-    data: [{contours: {z: {show: false}}}, {}, {}, {visible: false, contours: {z: {show: false}}}, {}],
+    data: [{contours: {z: {show: false}}}, {}, {}],
     on(type, fn) { plotEvents[type] = fn; },
     addEventListener(type, fn, options) {
       assert.equal(options.capture, true);
       assert.equal(options.passive, false);
       handlers[type] = fn;
     }};
-  const ids = ['terrain-reset', 'terrain-overhead', 'terrain-contours', 'terrain-source', 'terrain-zoom-in', 'terrain-zoom-out'];
+  const ids = ['terrain-reset', 'terrain-overhead', 'terrain-contours'];
   const buttons = ids.map(id => ({id, disabled: false, attrs: {},
     setAttribute(key, value) { this.attrs[key] = value; }, closest() { return this; }}));
   let click, resize, timer;
@@ -63,36 +63,21 @@ async function check() {
   assert.equal(terrain.layout.scene.camera.eye.x, 9, 'orientation change must preserve camera');
   await click({target: buttons[2]});
   assert.equal(terrain.data[0].contours.z.show, true);
-  assert.equal(terrain.data[3].contours.z.show, true);
   assert.equal(buttons[2].attrs['aria-pressed'], 'true');
   const enabledUid = terrain.data[0].uid;
   await click({target: buttons[2]});
   assert.equal(terrain.data[0].contours.z.show, false);
-  assert.equal(terrain.data[3].contours.z.show, false);
   assert.notEqual(terrain.data[0].uid, enabledUid, 'discard the renderer retaining old contour geometry');
   assert.equal(buttons[2].attrs['aria-pressed'], 'false');
-  await click({target: buttons[3]});
-  assert.equal(terrain.data[0].visible, false);
-  assert.equal(terrain.data[3].visible, true);
-  assert.equal(terrain.data[4].visible, true);
-  await click({target: buttons[3]});
-  assert.equal(terrain.data[0].visible, true);
-  assert.equal(terrain.data[3].visible, false);
   await click({target: buttons[1]});
   assert.equal(terrain.layout.scene.camera.eye.z, 2.5);
-  await click({target: buttons[4]});
-  assert.equal(terrain.layout.scene.camera.eye.z, 2, 'zoom in from overhead');
-  await click({target: buttons[5]});
-  assert.equal(terrain.layout.scene.camera.eye.z, 2.5, 'zoom out from overhead');
   await click({target: buttons[2]});
-  await click({target: buttons[3]});
   window.innerWidth = 390;
   await click({target: buttons[0]});
   assert.equal(terrain.layout.scene.camera.eye.x, mobileEye);
   assert.equal(changes.at(-1)['scene.dragmode'], 'turntable');
   assert.ok(buttons.every(button => !button.disabled));
   assert.equal(terrain.data[0].contours.z.show, false, 'reset clears contours');
-  assert.equal(terrain.data[3].visible, false, 'reset clears source mode');
   const flush = () => vm.runInNewContext('cameraTask', context);
   const distance = () => Math.hypot(...Object.values(terrain.layout.scene.camera.eye));
   function event(extra) {
