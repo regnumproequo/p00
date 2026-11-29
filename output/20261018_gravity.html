@@ -287,7 +287,8 @@
       const camera = clone(model.camera);
       const width = Math.max(1, gd.parentElement.clientWidth);
       const height = gd.parentElement.clientHeight;
-      const factor = window.innerWidth <= 700 ? 1.7*Math.max(1,height/width) : 1;
+      // Increase mobile magnification by 30% by dividing camera distance by 1.3.
+      const factor = window.innerWidth <= 700 ? 1.7*Math.max(1,height/width)/1.3 : 1;
       for (const axis of ['x','y','z']) camera.eye[axis] = camera.center[axis] +
         (camera.eye[axis]-camera.center[axis])*factor;
       return camera;

@@ -88,7 +88,9 @@ async function check(validation) {
   const distance = camera => Math.hypot(...['x','y','z'].map(a=>camera.eye[a]-camera.center[a]));
   vm.runInContext(controlsScript, context); await settle();
   assert.equal(elements.play.textContent,'Pause');
-  assert.ok(distance(gd.layout.scene.camera)>distance(model.camera)*2, 'mobile starts farther away');
+  const mobileFactor = 1.7*Math.max(1,468/354)/1.3;
+  assert.ok(Math.abs(distance(gd.layout.scene.camera)/distance(model.camera)-mobileFactor)<1e-10,
+    'mobile default uses 30% greater magnification');
   const mobileCamera=clone(gd.layout.scene.camera);
   await frame(0); await frame(40); await frame(80);
   assert.equal(restyles,0,'playback avoids full restyles');
