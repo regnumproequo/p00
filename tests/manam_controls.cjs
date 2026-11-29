@@ -1,0 +1,74 @@
+// Run with: node tests/manam_controls.cjs
+// Exercise the notebook's actual callbacks without a browser/WebGL dependency.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+async function check() {
+  const notebook = JSON.parse(fs.readFileSync(path.join(__dirname, '../notebooks/20261027_typology_3d.ipynb'), 'utf8'));
+  const source = notebook.cells.map(cell => cell.source.join('')).find(cell => cell.includes('post_script='));
+  const script = source.split('post_script="""')[1].split('""".replace')[0]
+    .replace('__TOP_CAMERA__', '{"eye":{"x":0,"y":0,"z":2.5}}');
+  const camera = {eye: {x: 1.3, y: 1.65, z: .85}};
+  const terrain = {layout: {scene: {camera}}, parentElement: {clientWidth: 366},
+    data: [{contours: {z: {show: false}}}, {}, {}, {visible: false, contours: {z: {show: false}}}, {}],
+    on() {}};
+  const ids = ['terrain-reset', 'terrain-overhead', 'terrain-contours', 'terrain-source'];
+  const buttons = ids.map(id => ({id, disabled: false, attrs: {},
+    setAttribute(key, value) { this.attrs[key] = value; }, closest() { return this; }}));
+  let click, resize, timer;
+  const controls = {addEventListener(type, fn) { click = fn; }, querySelectorAll() { return buttons; }};
+  const elements = Object.fromEntries(buttons.map(button => [button.id, button]));
+  Object.assign(elements, {'manam-terrain': terrain, 'terrain-controls': controls});
+  const changes = [];
+  const window = {innerWidth: 390, innerHeight: 844, addEventListener(type, fn) { resize = fn; }};
+  const context = {window, document: {getElementById: id => elements[id]},
+    setTimeout(fn) { timer = fn; }, clearTimeout() { timer = undefined; },
+    Plotly: {
+      async relayout(target, update) {
+        changes.push(update);
+        if (update['scene.camera']) target.layout.scene.camera = update['scene.camera'];
+      },
+      async restyle(target, update, indices) {
+        indices.forEach((index, i) => {
+          if ('visible' in update) target.data[index].visible = update.visible[i];
+          if ('contours.z.show' in update) target.data[index].contours.z.show = update['contours.z.show'];
+        });
+      }
+    }};
+  vm.runInNewContext(script, context);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].height, 480);
+  const mobileEye = terrain.layout.scene.camera.eye.x;
+  window.innerHeight = 740;
+  resize(); timer();
+  assert.equal(changes.length, 1, 'browser-bar resize must not redraw');
+  terrain.layout.scene.camera = {eye: {x: 9, y: 8, z: 7}};
+  window.innerWidth = 844;
+  terrain.parentElement.clientWidth = 780;
+  resize(); timer();
+  assert.equal(changes.length, 2);
+  assert.equal(terrain.layout.scene.camera.eye.x, 9, 'orientation change must preserve camera');
+  await click({target: buttons[2]});
+  assert.equal(terrain.data[0].contours.z.show, true);
+  assert.equal(terrain.data[3].contours.z.show, true);
+  assert.equal(buttons[2].attrs['aria-pressed'], 'true');
+  await click({target: buttons[3]});
+  assert.equal(terrain.data[0].visible, false);
+  assert.equal(terrain.data[3].visible, true);
+  assert.equal(terrain.data[4].visible, true);
+  await click({target: buttons[3]});
+  assert.equal(terrain.data[0].visible, true);
+  assert.equal(terrain.data[3].visible, false);
+  await click({target: buttons[1]});
+  assert.equal(terrain.layout.scene.camera.eye.z, 2.5);
+  window.innerWidth = 390;
+  await click({target: buttons[0]});
+  assert.equal(terrain.layout.scene.camera.eye.x, mobileEye);
+  assert.equal(changes.at(-1)['scene.dragmode'], 'turntable');
+  assert.ok(buttons.every(button => !button.disabled));
+  console.log('Manam controls: resize stability, camera preservation, reset and toggles passed.');
+}
+module.exports = check;
+if (require.main === module) check().catch(error => { console.error(error); process.exitCode = 1; });
