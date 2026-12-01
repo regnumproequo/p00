@@ -145,7 +145,7 @@
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
     function tick(time) {
-      if (!ready || paused || !visible || document.hidden || menu.open) { stop(); return; }
+      if (!ready || paused || !visible || document.hidden || menu?.open) { stop(); return; }
       if (!lastTime) lastTime = time;
       // Cap drawing at 30 fps, and prevent a jump after a suspended tab.
       if (time - lastTime >= 1000 / 30) {
@@ -157,7 +157,7 @@
     }
     function sync() {
       stop();
-      if (ready && !paused && visible && !document.hidden && !menu.open) frame = requestAnimationFrame(tick);
+      if (ready && !paused && visible && !document.hidden && !menu?.open) frame = requestAnimationFrame(tick);
     }
     function resize() {
       const size = Math.min(1400, Math.round(globe.clientWidth * Math.min(devicePixelRatio || 1, 1.5)));
@@ -182,8 +182,8 @@
     control.addEventListener('click', () => { paused = !paused; updateControl(); sync(); });
     reducedMotion.addEventListener('change', () => { paused = reducedMotion.matches; updateControl(); sync(); });
     document.addEventListener('visibilitychange', sync);
-    menu.addEventListener('close', sync);
-    opener.addEventListener('click', sync);
+    menu?.addEventListener('close', sync);
+    opener?.addEventListener('click', sync);
     new ResizeObserver(resize).observe(globe);
     new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }).observe(document.querySelector('.hero'));
     canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); fallback(); });
